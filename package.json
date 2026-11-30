@@ -1,0 +1,14 @@
+
+{
+  "name": "auto-start-telegram",
+  "version": "1.0.0",
+  "description": "Telegram order bot for Booster",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "node-telegram-bot-api": "^0.66.0"
+  }
+}
