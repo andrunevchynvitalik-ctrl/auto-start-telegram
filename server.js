@@ -15,12 +15,25 @@ const server = http.createServer(async (req, res) => {
     return res.end();
   }
 
-  if (req.url === "/health" && req.method === "GET") {
+  const pathname = new URL(req.url, "http://localhost").pathname;
+
+  // Перевірка головної сторінки
+  if (req.method === "GET" && pathname === "/") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    return res.end(JSON.stringify({
+      ok: true,
+      server: "AUTO START"
+    }));
+  }
+
+  // Перевірка роботи сервера
+  if (req.method === "GET" && pathname === "/health") {
     res.writeHead(200, { "Content-Type": "application/json" });
     return res.end(JSON.stringify({ ok: true }));
   }
 
-  if (req.url !== "/order" || req.method !== "POST") {
+  // Прийом замовлень
+  if (req.method !== "POST" || pathname !== "/order") {
     res.writeHead(404);
     return res.end("Not found");
   }
@@ -30,67 +43,82 @@ const server = http.createServer(async (req, res) => {
     return res.end("Server configuration error");
   }
 
-  let body = "";
+  try {
+    let body = "";
 
-  req.on("data", chunk => {
-    body += chunk;
-    if (body.length > 10000) req.destroy();
-  });
+    for await (const chunk of req) {
+      body += chunk;
 
-  req.on("end", async () => {
-    try {
-      const data = JSON.parse(body);
-
-      const name = String(data.name || "").trim();
-      const phone = String(data.phone || "").trim();
-      const address = String(data.address || "").trim();
-      const quantity = Number(data.quantity || 1);
-
-      if (!name || !phone || !address ||
-          !Number.isInteger(quantity) || quantity < 1 || quantity > 3) {
-        res.writeHead(400);
-        return res.end("Invalid order data");
+      if (body.length > 10000) {
+        res.writeHead(413);
+        return res.end("Request too large");
       }
-
-      const total = quantity * 2999;
-
-      const message =
-        "🛒 НОВЕ ЗАМОВЛЕННЯ AUTO START\n\n" +
-        "👤 Ім'я: " + name + "\n" +
-        "📞 Телефон: " + phone + "\n" +
-        "📦 Товар: Jump Starter 2000A\n" +
-        "🔢 Кількість: " + quantity + "\n" +
-        "💰 Сума: " + total + " грн\n" +
-        "🚚 Доставка: Нова Пошта\n" +
-        "📍 Адреса: " + address;
-
-      const tg = await fetch(
-        "https://api.telegram.org/bot" + BOT_TOKEN + "/sendMessage",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            chat_id: CHAT_ID,
-            text: message
-          })
-        }
-      );
-
-      const result = await tg.json();
-
-      if (!result.ok) {
-        res.writeHead(500);
-        return res.end("Telegram delivery failed");
-      }
-
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: true }));
-
-    } catch (err) {
-      res.writeHead(400);
-      res.end("Invalid request");
     }
-  });
+
+    const data = JSON.parse(body);
+
+    const name = String(data.name || "").trim();
+    const phone = String(data.phone || "").trim();
+    const address = String(data.address || "").trim();
+    const quantity = Number(data.quantity || 1);
+
+    if (
+      !name ||
+      !phone ||
+      !address ||
+      !Number.isInteger(quantity) ||
+      quantity < 1 ||
+      quantity > 3
+    ) {
+      res.writeHead(400);
+      return res.end("Invalid order data");
+    }
+
+    const total = quantity * 2999;
+
+    const message =
+      "🛒 НОВЕ ЗАМОВЛЕННЯ AUTO START\n\n" +
+      "👤 Ім'я: " + name + "\n" +
+      "📞 Телефон: " + phone + "\n" +
+      "📦 Товар: Jump Starter 2000A\n" +
+      "🔢 Кількість: " + quantity + "\n" +
+      "💰 Сума: " + total + " грн\n" +
+      "🚚 Доставка: Нова Пошта\n" +
+      "📍 Адреса: " + address;
+
+    const tg = await fetch(
+      "https://api.telegram.org/bot" + BOT_TOKEN + "/sendMessage",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          chat_id: CHAT_ID,
+          text: message
+        })
+      }
+    );
+
+    const result = await tg.json();
+
+    if (!result.ok) {
+      console.error("Telegram error:", result);
+      res.writeHead(500);
+      return res.end("Telegram delivery failed");
+    }
+
+    res.writeHead(200, {
+      "Content-Type": "application/json"
+    });
+
+    return res.end(JSON.stringify({ ok: true }));
+
+  } catch (err) {
+    console.error("Order error:", err);
+    res.writeHead(400);
+    return res.end("Invalid request");
+  }
 });
 
 server.listen(PORT, () => {
